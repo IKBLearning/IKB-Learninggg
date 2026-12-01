@@ -1050,7 +1050,7 @@ function regPanelInner(){
   const dd=daysToEvent(),hint=dd===1?'<span class="badge warn">Hari ini H-1: waktunya kirim pengingat</span>':dd!==null&&dd>1?`<span class="badge">H-${dd}</span>`:dd===0?'<span class="badge ok">Hari-H</span>':'';
   const chips=[['all','Semua'],['belum','Belum bayar'],['menunggu','Menunggu verifikasi'],['lunas','Lunas'],['selesai','Selesai']];
   return `<div class="pagehead"><div><h2>Pendaftaran event</h2><p class="muted small" style="margin:0">${esc(e.title)} ${hint}</p></div>
-    <div class="acts-row"><button class="btn teal sm" id="regAdd" type="button">+ Tambah peserta</button><button class="btn ghost sm" id="regCsv" type="button">Ekspor CSV</button><a class="btn ghost sm" href="#/pengaturan/event">Pengaturan event</a></div></div>
+    <div class="acts-row"><button class="btn teal sm" id="regAdd" type="button">+ Tambah peserta</button><button class="btn ghost sm" id="regImp" type="button">Impor CSV</button><button class="btn ghost sm" id="regCsv" type="button">Ekspor CSV</button><a class="btn ghost sm" href="#/pengaturan/event">Pengaturan event</a></div></div>
   ${!db.eventReady?'<div class="empty" style="margin-bottom:16px"><h3>Fitur pendaftaran belum aktif</h3><p>Jalankan file <code>update-event.sql</code> di Supabase SQL Editor.</p></div>':''}
   ${statCards([[`${total}/${e.quota}`,'Pendaftar dari kuota'],[c.lunas,'Lunas'],[c.menunggu,'Menunggu verifikasi'],[c.belum,'Belum bayar'],[c.done,'Selesai program']]).replace('grid g4','grid g5')}
   <div class="card" style="margin-bottom:16px"><div class="quota-top"><b>Kuota terisi ${pct}% (sisa ${Math.max(0,e.quota-total)})</b><span class="badge ${total>=e.quota?'err':e.registrationOpen?'ok':'warn'}">${total>=e.quota?'Penuh':e.registrationOpen?'Pendaftaran dibuka':'Pendaftaran ditutup'}</span></div><div class="bar"><i style="width:${pct}%"></i></div></div>
@@ -1077,6 +1077,69 @@ function exportRegCsv(){
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='pendaftar-'+new Date().toISOString().slice(0,10)+'.csv';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},500);
   log('Mengekspor daftar pendaftar');
 }
+/* ----- impor pendaftar dari CSV (Google Form / Google Sheets) ----- */
+function parseCsv(text){
+  text=String(text).replace(/^\ufeff/,'');
+  const first=text.split(/\r?\n/)[0]||'';
+  const sep=first.split(';').length>first.split(',').length?';':',';
+  const rows=[];let row=[],cur='',q=false;
+  for(let i=0;i<text.length;i++){const c=text[i];
+    if(q){if(c==='"'){if(text[i+1]==='"'){cur+='"';i++;}else q=false;}else cur+=c;}
+    else if(c==='"')q=true;
+    else if(c===sep){row.push(cur);cur='';}
+    else if(c==='\n'||c==='\r'){if(c==='\r'&&text[i+1]==='\n')i++;row.push(cur);cur='';rows.push(row);row=[];}
+    else cur+=c;}
+  if(cur!==''||row.length){row.push(cur);rows.push(row);}
+  return rows.filter(r=>r.some(x=>String(x).trim()!==''));
+}
+function regImport(){
+  let head=[],data=[],plan=[];
+  openModal('Impor pendaftar dari CSV (Google Form)',`
+    <p class="hint">Di Google Form: tab <b>Respons</b> &gt; ikon Sheets &gt; di Google Sheets pilih <b>File &gt; Unduh &gt; Nilai dipisahkan koma (.csv)</b>. Lalu pilih file itu di bawah.</p>
+    <div class="field"><label for="f-ic">File CSV</label><input type="file" id="f-ic" accept=".csv,text/csv"></div>
+    <div id="impMap"></div><div id="impPrev"></div>`,
+    '<button class="btn ghost" data-close>Batal</button><button class="btn" id="impGo" type="button" disabled>Impor</button>');
+  const sel=(id,label,guess,opt)=>`<div class="field"><label for="${id}">${label}</label><select id="${id}"><option value="-1">${opt?'(tidak ada)':'Pilih kolom…'}</option>${head.map((h,i)=>`<option value="${i}" ${i===guess?'selected':''}>${esc(h)}</option>`).join('')}</select></div>`;
+  const find=re=>head.findIndex(h=>re.test(String(h).toLowerCase()));
+  function build(){
+    const iN=+$('#m-n').value,iW=+$('#m-w').value,iE=+$('#m-e').value,iP=+$('#m-p').value;
+    const seen=new Set(db.regs.map(r=>r.wa));plan=[];const bad=[];let dup=0;
+    data.forEach((r,k)=>{
+      const name=iN>=0?String(r[iN]||'').trim().replace(/\s+/g,' '):'',raw=iW>=0?String(r[iW]||''):'',wa=normWA(raw);
+      if(name.length<3||name.length>80||wa.length<10||wa.length>15){bad.push(`Baris ${k+2}: ${name||'(nama kosong)'} / ${raw||'(WA kosong)'}`);return;}
+      if(seen.has(wa)){dup++;return;}
+      seen.add(wa);
+      const pv=iP>=0?String(r[iP]||'').toLowerCase():'';
+      plan.push({name,whatsapp:wa,email:iE>=0?(String(r[iE]||'').trim().slice(0,120)||null):null,payment_status:/lunas|paid|sudah/.test(pv)?'lunas':/menunggu|verif/.test(pv)?'menunggu':'belum'});
+    });
+    const sisa=Math.max(0,db.event.quota-db.regs.length);
+    $('#impPrev').innerHTML=`<div class="card" style="margin-top:8px"><b>${plan.length}</b> siap diimpor &middot; <b>${dup}</b> dilewati (nomor WA sudah terdaftar/ganda) &middot; <b>${bad.length}</b> tidak valid<br><span class="small muted">Sisa kuota: ${sisa}.${plan.length>sisa?' <b>Hanya '+sisa+' peserta pertama yang akan masuk.</b>':''} Nomor peserta diberikan sesuai urutan di file.</span></div>
+      ${bad.length?`<details style="margin-top:8px"><summary>Lihat baris tidak valid</summary><ul class="small">${bad.slice(0,30).map(b=>`<li>${esc(b)}</li>`).join('')}</ul></details>`:''}
+      ${plan.length?`<div class="tablewrap" style="margin-top:8px"><table class="regtable"><thead><tr><th>Nama</th><th>WhatsApp</th><th>Bayar</th></tr></thead><tbody>${plan.slice(0,5).map(p=>`<tr><td>${esc(p.name)}</td><td>${esc(p.whatsapp)}</td><td>${PAY[p.payment_status]}</td></tr>`).join('')}</tbody></table></div>`:''}`;
+    $('#impGo').disabled=!plan.length||!sisa;
+  }
+  $('#f-ic').onchange=async ev=>{
+    const f=ev.target.files[0];if(!f)return;
+    try{const rows=parseCsv(await f.text());if(rows.length<2)throw new Error('File kosong atau hanya berisi judul kolom.');
+      head=rows[0].map(h=>String(h).trim());data=rows.slice(1);
+      $('#impMap').innerHTML=`<div class="row">${sel('m-n','Kolom Nama',find(/nama|name/))}${sel('m-w','Kolom WhatsApp',find(/whatsapp|\bwa\b|\bhp\b|telepon|telp|phone|kontak/))}</div>
+        <div class="row">${sel('m-e','Kolom Email (opsional)',find(/e-?mail/),1)}${sel('m-p','Kolom Status bayar (opsional)',find(/bayar|payment|pembayaran/),1)}</div>`;
+      $$('#impMap select').forEach(s=>s.onchange=build);build();
+    }catch(e){toast(e.message||'Gagal membaca file.','err');ev.target.value='';}
+  };
+  $('#impGo').onclick=async()=>{
+    const btn=$('#impGo');btn.disabled=true;let ok=0,fail=0,full=false;
+    for(const row of plan){
+      try{const r=await must(sb.from('registrations').insert(row).select().single());db.regs.push(mapReg(r));ok++;btn.textContent=`Mengimpor ${ok}/${plan.length}…`;}
+      catch(e){if(/KUOTA_PENUH/.test(e.message||''))full=true;else fail++;if(full)break;}
+    }
+    db.regs.sort((a,b)=>a.seq-b.seq);db.event.registeredCount=db.regs.length;
+    log(`Impor CSV: ${ok} pendaftar ditambahkan`);
+    closeModal();refreshRegPanel();
+    toast(`${ok} peserta berhasil diimpor${fail?`, ${fail} gagal`:''}${full?'. Kuota penuh, sisanya tidak masuk':''}.`,fail||full?'err':'');
+  };
+}
+
 function regForm(id){
   const x=id?db.regs.find(r=>r.id===id):null;
   openModal(x?`Edit pendaftar No. ${pad(x.seq)}`:'Tambah peserta manual',`<form onsubmit="return false">
@@ -1110,6 +1173,7 @@ function bindRegPanel(){
     const t=e.target.closest('button');if(!t)return;const d=t.dataset;
     if(d.rf!==undefined){regFilter=d.rf;refreshRegPanel();return;}
     if(t.id==='regAdd')return regForm();
+    if(t.id==='regImp')return regImport();
     if(t.id==='regCsv')return exportRegCsv();
     if(d.rlunas){await setReg(d.rlunas,{payment_status:'lunas'},'Ditandai Lunas.');refreshRegPanel();return;}
     if(d.rdone){const x=db.regs.find(r=>r.id===d.rdone);await setReg(d.rdone,{completed:!x.done},x.done?'Status selesai dibatalkan.':'Ditandai selesai mengikuti program.');refreshRegPanel();return;}
