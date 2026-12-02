@@ -863,11 +863,13 @@ function eventCard(o){
 }
 
 /* ----- halaman Pendaftaran & Cek Status ----- */
+const qrisBox=()=>`<div class="qris-box"><b>Pembayaran via QRIS</b><img class="qris" src="assets/qris.png" alt="QRIS pembayaran" loading="lazy" onerror="this.closest('.qris-box').remove()"><span class="small muted">Scan dengan aplikasi bank atau e-wallet, lalu kirim bukti pembayaran ke panitia.</span></div>`;
+const gformBtn=()=>{const u=(db.settings.registrationUrl||'').trim();return /^https?:\/\//i.test(u)&&u!=='https://docs.google.com/forms'?`<a class="btn orange" href="${esc(u)}" target="_blank" rel="noopener">Daftar lewat Google Form</a>`:'';};
 function daftarPage(banner,steps){
   const s=db.settings,st=evState();
   return banner(s.registrationTitle,'Isi formulir, dapatkan Nomor Peserta, dan amankan kursi Anda.')+`<section class="sect">${db.eventReady?eventCard({noCta:true}):''}
   <div id="regWrap" class="reveal">${!db.eventReady?`<div class="empty"><h3>Fitur pendaftaran belum aktif</h3><p>Admin perlu menjalankan file <code>update-event.sql</code> di Supabase terlebih dahulu.</p></div>`:
-  `<div class="card regcard2"><h2>Formulir pendaftaran</h2>
+  `<div class="card regcard2"><h2>Formulir pendaftaran</h2>${gformBtn()?`<div style="margin:0 0 14px">${gformBtn()}<p class="small muted" style="margin:6px 0 0">Atau isi formulir di bawah untuk langsung mendapat Nomor Peserta.</p></div>`:''}
     <form id="regForm" class="${st.open?'':'hidden'}" novalidate>
       <div class="field"><label for="r-name">Nama lengkap (dipakai untuk sertifikat)</label><input type="text" id="r-name" autocomplete="name" maxlength="80" required></div>
       <div class="row"><div class="field"><label for="r-wa">Nomor WhatsApp</label><input type="tel" id="r-wa" inputmode="tel" autocomplete="tel" placeholder="0812xxxxxxxx" required><div class="hint">Dipakai untuk konfirmasi, pengingat, dan cek status.</div></div>
@@ -876,7 +878,7 @@ function daftarPage(banner,steps){
       <p class="err hidden" id="rerr" role="alert"></p>
       <button class="btn orange" id="rbtn" type="submit">Daftar sekarang</button>
     </form>
-    <div id="regClosed" class="empty ${st.open?'hidden':''}">${closedMsg()}</div></div>`}</div>${steps}</section>`;
+    <div id="regClosed" class="empty ${st.open?'hidden':''}">${closedMsg()}</div>${qrisBox()}</div>`}</div>${steps}</section>`;
 }
 function statusPage(banner){
   const lr=lastReg();
@@ -905,7 +907,7 @@ function statusCard(d){
     :`<div class="certwait"><b>Sertifikat</b><p>Sertifikat tersedia setelah dua syarat ini terpenuhi:</p><ul><li>${ok(lunas)} Pembayaran berstatus Lunas</li><li>${ok(d.completed)} Status program Selesai (ditandai panitia)</li></ul></div>`;
   return `<div class="card statuscard reveal in"><div class="st-head"><div class="regno"><span>Nomor Peserta</span><b>${pad(d.seq)}</b></div><div><h2 style="margin:0">${esc(d.name)}</h2>
     <div class="st-badges"><span class="badge ${lunas?'ok':d.payment_status==='menunggu'?'warn':'err'}">${esc(PAY[d.payment_status]||d.payment_status)}</span><span class="badge ${d.completed?'ok':''}">${d.completed?'Program selesai':'Program belum selesai'}</span></div></div></div>
-    ${!lunas&&e.paymentInfo?`<div class="payinfo"><b>Informasi pembayaran</b><div style="white-space:pre-line">${esc(e.paymentInfo)}</div></div>`:''}
+    ${!lunas&&e.paymentInfo?`<div class="payinfo"><b>Informasi pembayaran</b><div style="white-space:pre-line">${esc(e.paymentInfo)}</div></div>`:''}${!lunas?qrisBox():''}
     ${zoom}${d.zoom_url?cdHTML():''}${cert}</div>`;
 }
 function bindEventPages(page){
@@ -924,7 +926,7 @@ function bindEventPages(page){
       const d=r.data;saveLastReg(d.seq,n);db.event.registeredCount=Math.min(db.event.quota,db.event.registeredCount+1);
       $('#regWrap').innerHTML=`<div class="card regok"><div class="regno big"><span>Nomor Peserta Anda</span><b>${pad(d.seq)}</b></div><h2>Pendaftaran berhasil, ${esc(d.name)}!</h2>
         <p>Simpan <b>Nomor Peserta</b> dan <b>nomor WhatsApp</b> Anda. Keduanya dipakai untuk cek status pembayaran, link Zoom, dan sertifikat.</p>
-        ${db.event.paymentInfo?`<div class="payinfo"><b>Informasi pembayaran</b><div style="white-space:pre-line">${esc(db.event.paymentInfo)}</div></div>`:''}
+        ${db.event.paymentInfo?`<div class="payinfo"><b>Informasi pembayaran</b><div style="white-space:pre-line">${esc(db.event.paymentInfo)}</div></div>`:''}${qrisBox()}
         <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn" href="#/status">Cek status saya</a><a class="btn ghost" href="#/">Kembali ke beranda</a></div></div>`;
       refreshQuotaUI();celebrate('Pendaftaran berhasil','Nomor Peserta Anda: '+pad(d.seq));
       window.scrollTo({top:0,behavior:REDUCED()?'auto':'smooth'});
