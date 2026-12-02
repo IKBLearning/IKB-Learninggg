@@ -649,3 +649,8 @@ table.regtable{min-width:960px}.regtable td{vertical-align:top}
 
 .g5{grid-template-columns:repeat(auto-fit,minmax(165px,1fr))}
 .regtable .badge{white-space:nowrap}
+
+/* QRIS pembayaran */
+.qris-box{margin:16px 0 0;padding:14px;border:1px dashed var(--accent);border-radius:var(--r-card);text-align:center;background:var(--surface)}
+.qris-box b{display:block;margin-bottom:8px}
+.qris-box .qris{display:block;margin:0 auto 8px;max-width:260px;width:100%;height:auto;border-radius:8px;background:#fff}
