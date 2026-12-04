@@ -1004,6 +1004,10 @@ async function makeCertificatePDF(o){
   doc.setFont('helvetica','bold');doc.setFontSize(15);doc.setTextColor(...INK);doc.text(pad(o.seq),50,fy+8,{align:'center'});
   doc.setFont('helvetica','normal');doc.setFontSize(10);doc.setTextColor(...GR);
   if(e.startsAt){doc.text('Tanggal acara',W/2,fy,{align:'center'});doc.setFont('helvetica','bold');doc.setFontSize(12);doc.setTextColor(...INK);doc.text(fmtDay(e.startsAt),W/2,fy+8,{align:'center'});}
+  const st=await toDataURL('assets/stempel.png');
+  if(st&&/^data:image\/png/i.test(st)){
+    try{const g=new doc.GState({opacity:.85});doc.setGState(g);doc.addImage(st,'PNG',W-82,fy-17,28,28);doc.setGState(new doc.GState({opacity:1}));}catch(err){}
+  }
   const sg=await toDataURL('assets/ttd.png');
   if(sg&&/^data:image\/png/i.test(sg)){
     const z=await imgSize(sg);
